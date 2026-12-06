@@ -1,0 +1,374 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gesture FX Ultimate</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;padding:18px;background:#080b18;
+ color:white;text-align:center;font-family:Arial
+}
+h1{font-size:26px}
+.stage{
+ position:relative;width:100%;max-width:900px;
+ aspect-ratio:16/9;margin:auto;
+ overflow:hidden;border-radius:16px;background:#111827
+}
+video,canvas{
+ position:absolute;inset:0;width:100%;height:100%;
+ object-fit:cover
+}
+video{transform:scaleX(-1)}
+canvas{pointer-events:none}
+button{
+ border:0;border-radius:10px;padding:13px 22px;
+ margin:12px 5px;background:#725cff;
+ color:white;font-weight:bold;font-size:15px
+}
+#status{margin:12px;font-size:15px}
+</style>
+</head>
+<body>
+
+
+<div class="stage">
+ <video id="video" autoplay muted playsinline></video>
+ <canvas id="fx"></canvas>
+</div>
+
+<button id="start">MULAI KAMERA</button>
+<button id="stop">STOP</button>
+<div id="status">Kamera belum aktif</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+<script>
+const video=document.getElementById("video");
+const canvas=document.getElementById("fx");
+const ctx=canvas.getContext("2d");
+const status=document.getElementById("status");
+
+let camera,hands;
+let running=false;
+let effect="";
+let lastGesture=0;
+let particles=[];
+let nextLightning=0;
+let flashUntil=0;
+let animationStarted=false;
+
+function resize(){
+ canvas.width=canvas.clientWidth*devicePixelRatio;
+ canvas.height=canvas.clientHeight*devicePixelRatio;
+ ctx.setTransform(
+  devicePixelRatio,0,0,devicePixelRatio,0,0
+ );
+}
+new ResizeObserver(resize).observe(canvas);
+
+function dist(a,b){
+ return Math.hypot(a.x-b.x,a.y-b.y);
+}
+
+function up(lm,tip,pip){
+ return lm[tip].y < lm[pip].y-0.015;
+}
+
+// 👎 JEMPOL KE BAWAH
+function thumbsDown(lm){
+ return (
+  lm[4].y > lm[2].y+0.035 &&
+  !up(lm,8,6) &&
+  !up(lm,12,10) &&
+  !up(lm,16,14) &&
+  !up(lm,20,18)
+ );
+}
+
+// 🤟 GESTURE METAL
+function metal(lm){
+ return (
+  up(lm,8,6) &&
+  !up(lm,12,10) &&
+  !up(lm,16,14) &&
+  up(lm,20,18)
+ );
+}
+
+// 🫶 PERKIRAAN SETENGAH GESTURE HATI
+function heartHalf(lm){
+ return (
+  dist(lm[4],lm[8]) < 0.19 &&
+  up(lm,12,10) &&
+  up(lm,16,14) &&
+  up(lm,20,18)
+ );
+}
+
+function activate(name){
+ effect=name;
+ lastGesture=performance.now();
+
+ const names={
+  rain:"👎👎 HUJAN + PETIR ⚡",
+  love:"🫶 HUJAN CINTA 💗",
+  laser:"🤟🤟 LASER 🌈"
+ };
+ status.textContent=names[name];
+}
+
+// DETEKSI GESTURE
+function onResults(results){
+ if(!running)return;
+
+ const detected=results.multiHandLandmarks||[];
+
+ if(detected.length!==2)return;
+
+ const [a,b]=detected;
+
+ if(thumbsDown(a)&&thumbsDown(b)){
+  activate("rain");
+ }
+ else if(heartHalf(a)&&heartHalf(b)){
+  activate("love");
+ }
+ else if(metal(a)&&metal(b)){
+  activate("laser");
+ }
+}
+
+// RANDOM
+function rand(a,b){
+ return Math.random()*(b-a)+a;
+}
+
+// HUJAN DAN PETIR
+function drawRain(w,h){
+ ctx.fillStyle="rgba(10,20,35,.16)";
+ ctx.fillRect(0,0,w,h);
+
+ for(let i=0;i<150;i++){
+  const x=rand(0,w);
+  const y=rand(0,h);
+
+  ctx.strokeStyle="rgba(170,215,255,.75)";
+  ctx.lineWidth=1.5;
+  ctx.beginPath();
+  ctx.moveTo(x,y);
+  ctx.lineTo(x-7,y+25);
+  ctx.stroke();
+ }
+
+ // Kilatan petir
+ const now=performance.now();
+
+ if(now>nextLightning){
+  nextLightning=now+rand(900,2200);
+  flashUntil=now+100;
+  particles.push({
+   type:"bolt",
+   x:rand(w*.2,w*.8),
+   y:0,
+   life:18,
+   points:[]
+  });
+
+  let x=particles[particles.length-1].x;
+  for(let i=0;i<10;i++){
+   particles[particles.length-1].points.push({
+    x:x,y:i*h/10
+   });
+   x+=rand(-35,35);
+  }
+ }
+
+ if(now<flashUntil){
+  ctx.fillStyle="rgba(220,240,255,.28)";
+  ctx.fillRect(0,0,w,h);
+ }
+
+ for(let i=particles.length-1;i>=0;i--){
+  let p=particles[i];
+  if(p.type!=="bolt")continue;
+
+  ctx.save();
+  ctx.strokeStyle="#fff";
+  ctx.lineWidth=4;
+  ctx.shadowColor="#7bdcff";
+  ctx.shadowBlur=25;
+  ctx.beginPath();
+
+  p.points.forEach((v,j)=>{
+   if(j===0)ctx.moveTo(v.x,v.y);
+   else ctx.lineTo(v.x,v.y);
+  });
+
+  ctx.stroke();
+  ctx.restore();
+
+  p.life--;
+  if(p.life<=0)particles.splice(i,1);
+ }
+}
+
+// HUJAN CINTA
+function drawLove(w,h){
+ if(Math.random()<.3){
+  particles.push({
+   type:"heart",
+   x:rand(0,w),
+   y:-30,
+   speed:rand(1,4),
+   size:rand(15,30)
+  });
+ }
+
+ for(let i=particles.length-1;i>=0;i--){
+  let p=particles[i];
+  if(p.type!=="heart")continue;
+
+  p.y+=p.speed;
+  p.x+=Math.sin(p.y/35)*.8;
+
+  ctx.font=p.size+"px Arial";
+  ctx.fillText("💗",p.x,p.y);
+
+  if(p.y>h+40)particles.splice(i,1);
+ }
+}
+
+// LASER WARNA-WARNI
+function drawLaser(w,h){
+ ctx.fillStyle="rgba(0,0,0,.12)";
+ ctx.fillRect(0,0,w,h);
+
+ for(let i=0;i<20;i++){
+  const hue=(performance.now()/8+i*22)%360;
+  const x=rand(0,w);
+  const y=rand(0,h);
+
+  ctx.strokeStyle=`hsl(${hue},100%,65%)`;
+  ctx.shadowColor=ctx.strokeStyle;
+  ctx.shadowBlur=22;
+  ctx.lineWidth=rand(2,5);
+
+  ctx.beginPath();
+  ctx.moveTo(x,y);
+  ctx.lineTo(rand(0,w),rand(0,h));
+  ctx.stroke();
+ }
+ ctx.shadowBlur=0;
+}
+
+// ANIMASI UTAMA
+function animate(){
+ if(!running)return;
+
+ const w=canvas.clientWidth;
+ const h=canvas.clientHeight;
+ const now=performance.now();
+ const age=now-lastGesture;
+
+ ctx.clearRect(0,0,w,h);
+
+ if(effect){
+  // LASER = 8 DETIK
+  // HUJAN DAN CINTA = BERHENTI SAAT GESTURE HILANG
+  const active=effect==="laser"
+    ? age<8000
+    : age<250;
+
+  if(active){
+   if(effect==="rain")drawRain(w,h);
+   if(effect==="love")drawLove(w,h);
+   if(effect==="laser")drawLaser(w,h);
+
+   if(effect==="laser"){
+    status.textContent=
+     "🌈 LASER | "+
+     Math.max(0,(8000-age)/1000).toFixed(1)+
+     " detik";
+   }
+  }else{
+   effect="";
+   particles=[];
+   status.textContent="Gesture tidak terdeteksi.";
+  }
+ }
+
+ requestAnimationFrame(animate);
+}
+
+// MULAI KAMERA
+async function start(){
+ if(running)return;
+
+ try{
+  running=true;
+
+  hands=new Hands({
+   locateFile:f=>
+    `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`
+  });
+
+  hands.setOptions({
+   maxNumHands:2,
+   modelComplexity:1,
+   minDetectionConfidence:.65,
+   minTrackingConfidence:.6
+  });
+
+  hands.onResults(onResults);
+
+  camera=new Camera(video,{
+   onFrame:async()=>{
+    if(running)await hands.send({image:video});
+   },
+   width:1280,
+   height:720
+  });
+
+  await camera.start();
+  resize();
+
+  if(!animationStarted){
+   animationStarted=true;
+   animate();
+  }
+
+  status.textContent="Kamera aktif! Tunjukkan gesture.";
+ }catch(e){
+  running=false;
+  status.textContent="Gagal membuka kamera: "+e.message;
+ }
+}
+
+// STOP
+function stop(){
+ running=false;
+
+ if(camera)camera.stop();
+
+ if(video.srcObject){
+  video.srcObject.getTracks().forEach(t=>t.stop());
+ }
+
+ effect="";
+ particles=[];
+ lastGesture=0;
+ animationStarted=false;
+
+ ctx.clearRect(0,0,canvas.width,canvas.height);
+ status.textContent="Kamera dimatikan.";
+}
+
+document.getElementById("start").onclick=start;
+document.getElementById("stop").onclick=stop;
+</script>
+</body>
+</html>
